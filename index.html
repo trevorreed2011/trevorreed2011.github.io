@@ -3570,28 +3570,39 @@ tr.drag-placeholder .drag-handle{ cursor: grabbing; }
   function reorderRows(draggedId, targetId, before) {
     var fromIdx = state.rows.findIndex(function (r) { return r.__id === draggedId; });
     if (fromIdx === -1) return;
-    var moved = state.rows.splice(fromIdx, 1)[0];
-    var toIdx = state.rows.findIndex(function (r) { return r.__id === targetId; });
-    if (toIdx === -1) { state.rows.splice(fromIdx, 0, moved); return; }
+    var moved = state.rows[fromIdx];
+    var target = state.rows.filter(function (r) { return r.__id === targetId; })[0];
+    if (!target || target === moved) return;
+    // Decide ranked/NR from what the user dropped next to, using the order
+    // shown on screen (ranked first, NR below) rather than raw list order.
+    var wasUnranked = !!moved.UNRANKED;
+    var newUnranked = rankedStateAfterDrop(moved, target, before);
+    state.rows.splice(fromIdx, 1);
+    var toIdx = state.rows.indexOf(target);
     state.rows.splice(before ? toIdx : toIdx + 1, 0, moved);
-    maybePromoteFromUnranked(moved);
+    if (newUnranked !== null) moved.UNRANKED = newUnranked;
     reRankMoved(moved);
     renderTable();
     if (state.activePanelId === moved.__id) renderBannerRank(moved);
   }
 
-  // If a prospect flagged UNRANKED gets dragged above at least one ranked
-  // prospect within its own position group, treat that as the user
-  // re-ranking them — clear the flag so they rejoin the normal numbering.
-  function maybePromoteFromUnranked(row) {
-    if (!row || !row.UNRANKED) return;
+  // Returns true/false for the dragged row's UNRANKED flag after a drop, or
+  // null to leave it alone (e.g. on the ALL tab).
+  //  - dropped beside an NR row  -> NR (stays/becomes NR where dropped)
+  //  - NR row dropped above a ranked row, or below a ranked row that still has
+  //    ranked rows after it -> ranked
+  //  - NR row dropped right below the last ranked row -> stays NR
+  //  - ranked row dropped beside a ranked row -> ranked
+  function rankedStateAfterDrop(moved, target, before) {
     var tabId = state.activeTab;
-    if (!tabId || tabId === "ALL") return;
-    var groupRows = state.rows.filter(function (r) { return rowMatchesTab(r, tabId); });
-    var idx = groupRows.indexOf(row);
-    if (idx === -1) return;
-    var hasRankedAfter = groupRows.slice(idx + 1).some(function (r) { return !r.UNRANKED; });
-    if (hasRankedAfter) row.UNRANKED = false;
+    if (!tabId || tabId === "ALL") return null;
+    if (target.UNRANKED) return true;
+    if (!moved.UNRANKED) return false;
+    if (before) return false;
+    var group = state.rows.filter(function (r) { return rowMatchesTab(r, tabId) && r !== moved; });
+    var ranked = partitionRankedFirst(group).filter(function (r) { return !r.UNRANKED; });
+    var isLastRanked = ranked.length && ranked[ranked.length - 1] === target;
+    return !!isLastRanked;
   }
 
   function deleteRow(id) {
