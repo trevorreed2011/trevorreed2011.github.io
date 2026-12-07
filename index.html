@@ -1355,6 +1355,10 @@ tr.drag-placeholder .drag-handle{ cursor: grabbing; }
 #athMphRingFill{
   background: conic-gradient(#A020F0 var(--fill, 0deg), #E5E7EA 0deg);
 }
+.ring-fill.dashed{
+  -webkit-mask: repeating-conic-gradient(#000 0deg 11deg, transparent 11deg 18deg);
+  mask: repeating-conic-gradient(#000 0deg 11deg, transparent 11deg 18deg);
+}
 .ring-inner{
   position: absolute;
   inset: 5px;
@@ -5330,7 +5334,7 @@ tr.drag-placeholder .drag-handle{ cursor: grabbing; }
   }
   COMBINE_FIELDS.forEach(function (f) { bindCombineField(f.id, f.key, f.decimals); });
 
-  function bindClampedField(elId, key, min, max, decimals) {
+  function bindClampedField(elId, key, min, max, decimals, allowStar) {
     $(elId).addEventListener("change", function () {
       var row = currentPanelRow();
       if (!row) return;
@@ -5338,11 +5342,13 @@ tr.drag-placeholder .drag-handle{ cursor: grabbing; }
       if (raw === "") {
         row[key] = null;
       } else {
-        var num = parseFloat(raw);
-        if (!isNaN(num) && /^-?\d+(\.\d+)?$/.test(raw)) {
+        var star = allowStar && /\*$/.test(raw);
+        var body = star ? raw.slice(0, -1).trim() : raw;
+        var num = parseFloat(body);
+        if (!isNaN(num) && /^-?\d+(\.\d+)?$/.test(body)) {
           if (num < min) num = min;
           if (num > max) num = max;
-          var formatted = num.toFixed(decimals);
+          var formatted = num.toFixed(decimals) + (star ? "*" : "");
           row[key] = formatted;
           $(elId).value = formatted;
         } else {
@@ -5394,7 +5400,7 @@ tr.drag-placeholder .drag-handle{ cursor: grabbing; }
     el.style.setProperty("--fill", deg + "deg");
   }
 
-  bindClampedField("athPai", "PAI", 0, 5, 1);
+  bindClampedField("athPai", "PAI", 0, 5, 1, true);
   bindClampedField("npiInput", "NPI", 0, 100, 1);
   bindClampedField("athCom", "COM", 0, 5, 1);
   bindClampedField("athMph", "MPH", 0, 100, 0);
@@ -5407,8 +5413,20 @@ tr.drag-placeholder .drag-handle{ cursor: grabbing; }
 
   $("npiInput").addEventListener("input", function () { renderNpi($("npiInput").value); });
   $("npiInput").addEventListener("change", function () { renderNpi($("npiInput").value); });
-  $("athPai").addEventListener("input", function () { setRingFill("athPaiRingFill", $("athPai").value); });
-  $("athPai").addEventListener("change", function () { setRingFill("athPaiRingFill", $("athPai").value); });
+  function renderPaiRing(val) {
+    setRingFill("athPaiRingFill", val);
+    $("athPaiRingFill").classList.toggle("dashed", /\*\s*$/.test(String(val === null || val === undefined ? "" : val)));
+  }
+  $("athPai").addEventListener("input", function () { renderPaiRing($("athPai").value); });
+  $("athPai").addEventListener("change", function () { renderPaiRing($("athPai").value); });
+  // Like AGE: the asterisk is only visible while the box is being edited.
+  $("athPai").addEventListener("focus", function () {
+    var row = currentPanelRow();
+    if (row && /\*\s*$/.test(String(row.PAI || "")) && !/\*$/.test($("athPai").value)) $("athPai").value = $("athPai").value + "*";
+  });
+  $("athPai").addEventListener("blur", function () {
+    $("athPai").value = $("athPai").value.replace(/\s*\*\s*$/, "");
+  });
   $("athCom").addEventListener("input", function () { setRingFill("athComRingFill", $("athCom").value); });
   $("athCom").addEventListener("change", function () { setRingFill("athComRingFill", $("athCom").value); });
   $("athMph").addEventListener("input", function () { setRingFillScaled("athMphRingFill", $("athMph").value, 100); });
@@ -5461,7 +5479,7 @@ tr.drag-placeholder .drag-handle{ cursor: grabbing; }
     $("athTopMphYear").value = row.TOPMPH_YEAR || "";
     $("athTop5Mph").value = (row.TOP5MPH === null || row.TOP5MPH === undefined) ? "" : row.TOP5MPH;
     $("athTop5MphYear").value = row.TOP5MPH_YEAR || "";
-    setRingFill("athPaiRingFill", row.PAI);
+    renderPaiRing(row.PAI);
     renderNpi(row.NPI);
     setRingFill("athComRingFill", row.COM);
     setRingFillScaled("athMphRingFill", row.MPH, 100);
